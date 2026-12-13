@@ -1,0 +1,46 @@
+# Manual rollback: make the previous environment live again (Actions tab -> Rollback -> Run workflow).
+# The previous release is still running on the idle colour, so this only swaps the load balancer
+# listeners: no rebuild, no redeploy. pipeline/switch-traffic.sh refuses to switch to an unhealthy
+# environment and switches back automatically if the live site does not verify.
+name: Rollback - switch live traffic back
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aws-blue-green
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-south-1
+  AWS_ROLE_ARN: arn:aws:iam::392255936082:role/uc03-bf-github-actions
+
+jobs:
+  rollback:
+    name: Swap live and idle environments
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          role-session-name: gha-rollback-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Find AWS resources
+        run: bash pipeline/github-env.sh
+
+      - name: Roll back
+        env:
+          MODE: rollback
+        run: |
+          bash pipeline/switch-traffic.sh
+          source /tmp/outputs.env
+          echo "### Rolled back: LIVE is now ${LIVE_COLOR} (${LIVE_VERSION}) at http://${ALB_DNS}" >> "$GITHUB_STEP_SUMMARY"
