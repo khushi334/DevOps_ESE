@@ -1,0 +1,97 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ManageProjectRolesOnly",
+      "Effect": "Allow",
+      "Action": [
+        "iam:CreateRole",
+        "iam:GetRole",
+        "iam:DeleteRole",
+        "iam:UpdateRole",
+        "iam:UpdateAssumeRolePolicy",
+        "iam:TagRole",
+        "iam:UntagRole",
+        "iam:ListRoleTags",
+        "iam:ListRolePolicies",
+        "iam:ListAttachedRolePolicies",
+        "iam:ListInstanceProfilesForRole",
+        "iam:PutRolePolicy",
+        "iam:GetRolePolicy",
+        "iam:DeleteRolePolicy"
+      ],
+      "Resource": "arn:aws:iam::*:role/uc03-bf-*"
+    },
+    {
+      "Sid": "AttachOnlyTheThreeAwsManagedPoliciesUsed",
+      "Effect": "Allow",
+      "Action": ["iam:AttachRolePolicy", "iam:DetachRolePolicy"],
+      "Resource": "arn:aws:iam::*:role/uc03-bf-*",
+      "Condition": {
+        "ArnEquals": {
+          "iam:PolicyARN": [
+            "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore",
+            "arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy",
+            "arn:aws:iam::aws:policy/service-role/AWSCodeDeployRole"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "ManageProjectInstanceProfileOnly",
+      "Effect": "Allow",
+      "Action": [
+        "iam:CreateInstanceProfile",
+        "iam:GetInstanceProfile",
+        "iam:DeleteInstanceProfile",
+        "iam:AddRoleToInstanceProfile",
+        "iam:RemoveRoleFromInstanceProfile",
+        "iam:TagInstanceProfile",
+        "iam:UntagInstanceProfile",
+        "iam:ListInstanceProfileTags"
+      ],
+      "Resource": "arn:aws:iam::*:instance-profile/uc03-bf-*"
+    },
+    {
+      "Sid": "PassEc2RoleForInstanceProfileAndLaunchTemplate",
+      "Effect": "Allow",
+      "Action": "iam:PassRole",
+      "Resource": "arn:aws:iam::*:role/uc03-bf-ec2-role"
+    },
+    {
+      "Sid": "PassCodeDeployRoleToCodeDeployOnly",
+      "Effect": "Allow",
+      "Action": "iam:PassRole",
+      "Resource": "arn:aws:iam::*:role/uc03-bf-codedeploy-role",
+      "Condition": { "StringEquals": { "iam:PassedToService": "codedeploy.amazonaws.com" } }
+    },
+    {
+      "Sid": "PassCodeBuildRolesToCodeBuildOnly",
+      "Effect": "Allow",
+      "Action": "iam:PassRole",
+      "Resource": "arn:aws:iam::*:role/uc03-bf-cb-*-role",
+      "Condition": { "StringEquals": { "iam:PassedToService": "codebuild.amazonaws.com" } }
+    },
+    {
+      "Sid": "PassPipelineRoleToCodePipelineOnly",
+      "Effect": "Allow",
+      "Action": "iam:PassRole",
+      "Resource": "arn:aws:iam::*:role/uc03-bf-pipeline-role",
+      "Condition": { "StringEquals": { "iam:PassedToService": "codepipeline.amazonaws.com" } }
+    },
+    {
+      "Sid": "FirstTimeServiceLinkedRolesForAsgAndAlb",
+      "Effect": "Allow",
+      "Action": "iam:CreateServiceLinkedRole",
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "iam:AWSServiceName": [
+            "autoscaling.amazonaws.com",
+            "elasticloadbalancing.amazonaws.com"
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,127 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ConsoleNavigationLists",
+      "Effect": "Allow",
+      "Action": [
+        "codepipeline:ListPipelines",
+        "codebuild:ListProjects",
+        "codedeploy:ListApplications",
+        "codedeploy:ListDeploymentGroups",
+        "codestar-connections:ListConnections",
+        "cloudwatch:ListDashboards",
+        "cloudwatch:GetMetricData",
+        "cloudwatch:ListMetrics"
+      ],
+      "Resource": "*",
+      "Condition": { "StringEquals": { "aws:RequestedRegion": "ap-south-1" } }
+    },
+    {
+      "Sid": "GitHubConnectionHandshakeNoResourceType",
+      "Effect": "Allow",
+      "Action": [
+        "codestar-connections:GetIndividualAccessToken",
+        "codestar-connections:GetInstallationUrl",
+        "codestar-connections:ListInstallationTargets",
+        "codestar-connections:StartOAuthHandshake"
+      ],
+      "Resource": "*",
+      "Condition": { "StringEquals": { "aws:RequestedRegion": "ap-south-1" } }
+    },
+    {
+      "Sid": "GitHubConnectionCompleteProjectTagged",
+      "Effect": "Allow",
+      "Action": [
+        "codestar-connections:UpdateConnectionInstallation",
+        "codestar-connections:GetConnection"
+      ],
+      "Resource": "arn:aws:codestar-connections:ap-south-1:*:connection/*",
+      "Condition": { "StringEquals": { "aws:ResourceTag/Project": "UC03-BlueGreen" } }
+    },
+    {
+      "Sid": "RunPipelineAndApprove",
+      "Effect": "Allow",
+      "Action": [
+        "codepipeline:GetPipeline",
+        "codepipeline:GetPipelineState",
+        "codepipeline:GetPipelineExecution",
+        "codepipeline:ListPipelineExecutions",
+        "codepipeline:ListActionExecutions",
+        "codepipeline:StartPipelineExecution",
+        "codepipeline:StopPipelineExecution",
+        "codepipeline:RetryStageExecution",
+        "codepipeline:PutApprovalResult"
+      ],
+      "Resource": "arn:aws:codepipeline:ap-south-1:*:uc03-bf-*"
+    },
+    {
+      "Sid": "ViewBuildsAndStartRollback",
+      "Effect": "Allow",
+      "Action": [
+        "codebuild:StartBuild",
+        "codebuild:BatchGetBuilds",
+        "codebuild:ListBuildsForProject",
+        "codebuild:BatchGetProjects"
+      ],
+      "Resource": "arn:aws:codebuild:ap-south-1:*:project/uc03-bf-*"
+    },
+    {
+      "Sid": "ViewTestReports",
+      "Effect": "Allow",
+      "Action": [
+        "codebuild:ListReportsForReportGroup",
+        "codebuild:BatchGetReports",
+        "codebuild:BatchGetReportGroups",
+        "codebuild:DescribeTestCases"
+      ],
+      "Resource": "arn:aws:codebuild:ap-south-1:*:report-group/uc03-bf-*"
+    },
+    {
+      "Sid": "ViewDeployments",
+      "Effect": "Allow",
+      "Action": [
+        "codedeploy:GetApplication",
+        "codedeploy:GetDeploymentGroup",
+        "codedeploy:ListDeployments",
+        "codedeploy:GetDeployment",
+        "codedeploy:BatchGetDeployments",
+        "codedeploy:ListDeploymentTargets",
+        "codedeploy:BatchGetDeploymentTargets",
+        "codedeploy:GetDeploymentTarget",
+        "codedeploy:StopDeployment"
+      ],
+      "Resource": [
+        "arn:aws:codedeploy:ap-south-1:*:application:uc03-bf-*",
+        "arn:aws:codedeploy:ap-south-1:*:deploymentgroup:uc03-bf-*/uc03-bf-*"
+      ]
+    },
+    {
+      "Sid": "ReadProjectLogs",
+      "Effect": "Allow",
+      "Action": [
+        "logs:DescribeLogStreams",
+        "logs:GetLogEvents",
+        "logs:FilterLogEvents",
+        "logs:StartQuery"
+      ],
+      "Resource": [
+        "arn:aws:logs:ap-south-1:*:log-group:/uc03-bf/*",
+        "arn:aws:logs:ap-south-1:*:log-group:/aws/codebuild/uc03-bf-*"
+      ]
+    },
+    {
+      "Sid": "LogsInsightsResultsCannotBeScoped",
+      "Effect": "Allow",
+      "Action": ["logs:GetQueryResults", "logs:StopQuery", "logs:DescribeLogGroups"],
+      "Resource": "*",
+      "Condition": { "StringEquals": { "aws:RequestedRegion": "ap-south-1" } }
+    },
+    {
+      "Sid": "ViewDashboard",
+      "Effect": "Allow",
+      "Action": "cloudwatch:GetDashboard",
+      "Resource": "arn:aws:cloudwatch::*:dashboard/uc03-bf-*"
+    }
+  ]
+}
