@@ -16,14 +16,22 @@ variable "github_actions_enabled" {
   default     = true
 }
 
+variable "github_repository_with_ids" {
+  description = "The repo as GitHub now writes it in OIDC tokens: owner@<owner id>/name@<repo id>. Find it in CloudTrail (AssumeRoleWithWebIdentity userName) or the GitHub API."
+  type        = string
+  default     = ""
+}
+
 locals {
   gha_count = var.github_actions_enabled ? 1 : 0
   # Subjects GitHub puts in the token: pushes/manual runs on main, and jobs that use the
-  # "production" environment (the approval-gated traffic switch).
-  gha_subjects = [
-    "repo:${var.github_repository}:ref:refs/heads/${var.github_branch}",
-    "repo:${var.github_repository}:environment:production",
-  ]
+  # "production" environment (the approval-gated traffic switch). GitHub now writes the
+  # repo as owner@<owner id>/name@<repo id>; the plain form is kept for older tokens.
+  gha_repos = compact([var.github_repository, var.github_repository_with_ids])
+  gha_subjects = flatten([for r in local.gha_repos : [
+    "repo:${r}:ref:refs/heads/${var.github_branch}",
+    "repo:${r}:environment:production",
+  ]])
 }
 
 resource "aws_iam_openid_connect_provider" "github" {
