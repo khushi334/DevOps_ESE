@@ -1,0 +1,26 @@
+#!/bin/bash
+# EC2 first-boot script (launch template user data) for the ${color} environment.
+# Prepares the instance; the APPLICATION itself is installed later by CodeDeploy.
+# Output is logged to /var/log/cloud-init-output.log.
+set -euxo pipefail
+
+# 1. Packages: Node.js 22 runtime, CloudWatch agent, and Ruby + wget for the CodeDeploy agent installer.
+dnf install -y --setopt=install_weak_deps=False nodejs22 amazon-cloudwatch-agent ruby wget
+
+# 2. CodeDeploy agent, from the official regional bucket.
+cd /tmp
+wget -q "https://aws-codedeploy-${region}.s3.${region}.amazonaws.com/latest/install"
+chmod +x ./install
+./install auto
+systemctl enable --now codedeploy-agent
+
+# 3. CloudWatch agent: ship app and deployment logs to CloudWatch Logs.
+mkdir -p /var/log/blackfriday
+cat > /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json <<'CWCONFIG'
+${cloudwatch_config}
+CWCONFIG
+/opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl \
+  -a fetch-config -m ec2 -s \
+  -c file:/opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json
+
+echo "Instance bootstrap complete for the ${color} environment"
