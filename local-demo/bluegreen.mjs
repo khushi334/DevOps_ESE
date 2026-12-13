@@ -82,7 +82,16 @@ function appContainer(color) {
 // ---------- router (plays the role of the ALB listeners) ----------
 function routerConfig(live) {
   const idle = other(live)
-  const location = color => `
+  // When the colour has no running release, nginx itself answers 502. Show a clear page instead
+  // of a bare "502 Bad Gateway" (the status stays 502, so checks still see it as down).
+  const location = (color, role) => `
+  error_page 502 504 /__no-release;
+  location = /__no-release {
+    internal;
+    default_type text/html;
+    return 502 '<!doctype html><meta charset="utf-8"><title>${color.toUpperCase()}: no release</title><body style="font-family:sans-serif;padding:3rem;line-height:1.5"><h1>${color.toUpperCase()} environment: no release running</h1><p>This is the <b>${role}</b> port. Nothing is deployed on ${color.toUpperCase()} yet (or it is restarting).</p><p>${role === 'TEST' ? 'The next release is deployed here for testing before approval.' : 'Run a release and approve it to make it live.'}</p></body>';
+  }
+
   location / {
     set $target bf-${color};
     proxy_pass http://$target:3001;
@@ -98,12 +107,12 @@ resolver 127.0.0.11 valid=2s ipv6=off;
 
 server {
   listen 80;      # LIVE (host port ${LIVE_PORT}), like ALB listener :80
-${location(live)}
+${location(live, 'LIVE')}
 }
 
 server {
   listen 8080;    # TEST (host port ${TEST_PORT}), like ALB listener :8080
-${location(idle)}
+${location(idle, 'TEST')}
 }
 `
 }

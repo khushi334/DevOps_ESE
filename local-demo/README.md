@@ -34,6 +34,9 @@ No AWS access and no credentials are used.
    The stages run in order. At *Manual approval*, open <http://localhost:8001>, scroll to
    the footer (`GREEN · V1.0.0+<commit>`), then type `yes`. Open <http://localhost:8000>:
    the live site is now GREEN.
+   After this first switch, <http://localhost:8001> shows *"BLUE environment: no release
+   running"* (HTTP 502). That is expected: BLUE is now the idle side and nothing has been
+   deployed to it yet. The next release goes there.
 
 2. **Second release → deployed to BLUE while GREEN keeps serving customers.**
    `node local-demo/bluegreen.mjs release --version 1.1.0 --skip-checks`
