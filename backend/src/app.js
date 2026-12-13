@@ -84,6 +84,8 @@ export function createApp(config) {
       version: config.appVersion,
       color: config.deployColor,
       environment: config.nodeEnv,
+      commit: config.commit,
+      builtAt: config.builtAt,
     })
   })
 

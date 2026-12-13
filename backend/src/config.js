@@ -1,10 +1,16 @@
 // All runtime settings come from environment variables, never from hard-coded values.
 // On EC2, the deployment scripts set these per environment (blue or green).
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+
+// version.json is written by scripts/package.mjs during the CodeBuild build. It records the
+// exact release (package version + git commit) inside the deployment package itself.
+// It does not exist during local development.
+const VERSION_FILE = new URL('../version.json', import.meta.url)
+const buildInfo = existsSync(VERSION_FILE) ? JSON.parse(readFileSync(VERSION_FILE, 'utf8')) : {}
 // Where the built storefront (frontend/dist) is placed inside the deployment package.
 const DEFAULT_STATIC_DIR = fileURLToPath(new URL('../public', import.meta.url))
 
@@ -20,8 +26,10 @@ function parsePort(value, fallback) {
 export function loadConfig(env = process.env) {
   return {
     port: parsePort(env.PORT, 3001),
-    // APP_VERSION is set by the pipeline (e.g. git commit or build number); falls back to package.json.
-    appVersion: env.APP_VERSION || pkg.version,
+    // Priority: APP_VERSION env var → version.json from the build → package.json.
+    appVersion: env.APP_VERSION || buildInfo.version || pkg.version,
+    commit: buildInfo.commit || 'local',
+    builtAt: buildInfo.builtAt || null,
     // DEPLOY_COLOR identifies which environment this instance belongs to: blue, green, or local.
     deployColor: env.DEPLOY_COLOR || 'local',
     nodeEnv: env.NODE_ENV || 'development',

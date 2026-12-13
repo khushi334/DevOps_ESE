@@ -68,7 +68,11 @@ describe('API', () => {
     test('reports the configured version, color and environment', async () => {
       const res = await fetch(`${baseUrl}/api/version`)
       assert.equal(res.status, 200)
-      assert.deepEqual(await res.json(), { version: '9.9.9-test', color: 'green', environment: 'test' })
+      const body = await res.json()
+      assert.equal(body.version, '9.9.9-test')
+      assert.equal(body.color, 'green')
+      assert.equal(body.environment, 'test')
+      assert.equal(typeof body.commit, 'string')
     })
   })
 

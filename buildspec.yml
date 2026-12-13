@@ -1,0 +1,62 @@
+# AWS CodeBuild build specification
+# CodePipeline runs this on every push to main. If any command fails, the build fails,
+# nothing is deployed, and the currently live environment is untouched.
+#
+# Build image: aws/codebuild/amazonlinux-x86_64-standard:5.0 (supports Node.js 22)
+version: 0.2
+
+env:
+  variables:
+    GITLEAKS_VERSION: "8.30.1"
+  exported-variables:
+    # Made available to later pipeline stages (e.g. shown in the approval step).
+    - APP_VERSION
+
+phases:
+  install:
+    runtime-versions:
+      nodejs: 22
+    commands:
+      - node --version && npm --version
+      # Secret scanner: download a pinned release and verify its checksum before use.
+      - cd /tmp
+      - curl -sSfLO "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+      - curl -sSfLO "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_checksums.txt"
+      - grep "gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" "gitleaks_${GITLEAKS_VERSION}_checksums.txt" | sha256sum -c -
+      - tar -xzf "gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" gitleaks && mv gitleaks /usr/local/bin/
+      - cd "$CODEBUILD_SRC_DIR"
+
+  pre_build:
+    commands:
+      # 1. Secret scan of the source. --redact keeps any finding out of the build log.
+      - gitleaks dir . --redact --verbose --exit-code 1
+      # 2. Install exact dependency versions from the lock files.
+      - npm ci --prefix backend --no-fund
+      - npm ci --prefix frontend --no-fund
+      # 3. Dependency vulnerability scan: fail on high or critical issues.
+      - npm audit --prefix backend --audit-level=high
+      - npm audit --prefix frontend --audit-level=high
+      # 4. Lint.
+      - npm run lint --prefix backend
+      - npm run lint --prefix frontend
+      # 5. Automated tests (JUnit report is shown in the CodeBuild "Reports" tab).
+      - npm run test:ci --prefix backend
+
+  build:
+    commands:
+      # Builds the storefront and assembles the deployment package in artifact/.
+      - node scripts/package.mjs --strict
+      - export APP_VERSION=$(node -p "require('./artifact/app/version.json').version")
+      - echo "Packaged release $APP_VERSION"
+
+reports:
+  backend-tests:
+    files:
+      - backend/reports/junit.xml
+    file-format: JUNITXML
+
+artifacts:
+  # CodeBuild zips this folder and stores it in the pipeline's S3 bucket for CodeDeploy.
+  base-directory: artifact
+  files:
+    - "**/*"

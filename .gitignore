@@ -4,7 +4,10 @@ dist/
 # frontend build copied into the backend for packaging (generated, not source)
 backend/public/
 # deployment package produced by the build
+artifact/
 *.zip
+# test reports produced by npm run test:ci
+reports/
 coverage/
 *.log
 
