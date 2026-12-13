@@ -394,7 +394,7 @@ function App() {
           {deploymentStatus === 'error' && 'VERSION UNAVAILABLE'}
           {deploymentStatus === 'ready' && `${deployment.color.toUpperCase()} · V${deployment.version}`}
         </span>
-        <small>© 2026 Black Friday Studio. Student DevOps project demo.</small>
+        <small>© 2026 Black Friday Studio.</small>
       </footer>
     </div>
   )
