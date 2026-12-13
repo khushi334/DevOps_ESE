@@ -1,0 +1,12 @@
+# Store text files with LF line endings so scripts work on Linux (EC2, CodeBuild).
+* text=auto eol=lf
+
+# Windows-only scripts keep CRLF.
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary files: never touch.
+*.png binary
+*.jpg binary
+*.ico binary

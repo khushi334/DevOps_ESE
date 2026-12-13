@@ -1400,3 +1400,38 @@ select:focus-visible {
     animation-iteration-count: 1 !important;
   }
 }
+
+/* ---- Backend integration states ---- */
+.catalog-error p {
+  margin-bottom: 18px;
+}
+
+.order-error {
+  margin-top: 14px;
+  padding: 12px 15px;
+  border-left: 3px solid #b5493a;
+  background: #f6e9e6;
+  color: #7a2e23 !important;
+}
+
+.primary-button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+  transform: none;
+}
+
+/* Footer deployment badge: dot colour shows which environment served the page. */
+.deploy-blue .live-dot {
+  background: #2f6fd6;
+  box-shadow: 0 0 0 4px #dce7f8;
+}
+
+.deploy-green .live-dot {
+  background: #3d9a4f;
+  box-shadow: 0 0 0 4px #dcefe0;
+}
+
+.deploy-error .live-dot {
+  background: #b5493a;
+  box-shadow: 0 0 0 4px #f6e9e6;
+}

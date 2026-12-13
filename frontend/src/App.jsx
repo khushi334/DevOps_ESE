@@ -1,17 +1,6 @@
-
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { createOrder, getProducts, getVersion } from './api.js'
 import './App.css'
-
-const products = [
-  { id: 1, name: 'Studio Wireless Headphones', category: 'Electronics', price: 2499, oldPrice: 3999, rating: 4.8, tag: 'BESTSELLER', icon: 'headphones', color: '#e8dfd4' },
-  { id: 2, name: 'Everyday Classic Sneakers', category: 'Fashion', price: 1899, oldPrice: 2999, rating: 4.6, tag: 'HOT DEAL', icon: 'sneakers', color: '#e5e8df' },
-  { id: 3, name: 'Minimal Ceramic Table Lamp', category: 'Home', price: 1299, oldPrice: 2199, rating: 4.7, tag: 'LIMITED', icon: 'lamp', color: '#e9e1d7' },
-  { id: 4, name: 'Smart Watch Series One', category: 'Electronics', price: 3299, oldPrice: 4999, rating: 4.5, tag: 'TOP PICK', icon: 'watch', color: '#dce5e5' },
-  { id: 5, name: 'Everyday Carry Backpack', category: 'Fashion', price: 1599, oldPrice: 2499, rating: 4.6, tag: 'BESTSELLER', icon: 'bag', color: '#e5dfd7' },
-  { id: 6, name: 'Pour-Over Coffee Set', category: 'Home', price: 999, oldPrice: 1599, rating: 4.9, tag: 'STAFF PICK', icon: 'coffee', color: '#e8dfd5' },
-  { id: 7, name: 'Portable Bluetooth Speaker', category: 'Electronics', price: 1799, oldPrice: 2799, rating: 4.4, tag: 'HOT DEAL', icon: 'speaker', color: '#dfe4ed' },
-  { id: 8, name: 'Essential Everyday Jacket', category: 'Fashion', price: 2199, oldPrice: 3499, rating: 4.7, tag: 'LIMITED', icon: 'jacket', color: '#e5e1d9' },
-]
 
 const symbols = {
   headphones: '🎧',
@@ -32,6 +21,17 @@ const money = amount =>
   }).format(amount)
 
 function App() {
+  // Product catalogue comes from the backend: GET /api/products
+  const [products, setProducts] = useState([])
+  const [catalogStatus, setCatalogStatus] = useState('loading') // loading | ready | error
+  const [catalogError, setCatalogError] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
+  // Live deployment info from the backend: GET /api/version
+  const [deployment, setDeployment] = useState(null)
+  const [deploymentStatus, setDeploymentStatus] = useState('loading') // loading | ready | error
+  const [submitting, setSubmitting] = useState(false)
+  const [orderError, setOrderError] = useState('')
+  const [orderTotal, setOrderTotal] = useState(null)
   const [cart, setCart] = useState({})
   const [category, setCategory] = useState('All')
   const [search, setSearch] = useState('')
@@ -43,6 +43,42 @@ function App() {
   const [customerName, setCustomerName] = useState('')
   const [orderPlaced, setOrderPlaced] = useState(false)
   const [orderNumber, setOrderNumber] = useState('')
+
+  useEffect(() => {
+    let active = true
+    getProducts()
+      .then(items => {
+        if (!active) return
+        setProducts(items)
+        setCatalogStatus('ready')
+      })
+      .catch(error => {
+        if (!active) return
+        setCatalogError(error.message)
+        setCatalogStatus('error')
+      })
+    return () => { active = false }
+  }, [reloadKey])
+
+  useEffect(() => {
+    let active = true
+    getVersion()
+      .then(info => {
+        if (!active) return
+        setDeployment(info)
+        setDeploymentStatus('ready')
+      })
+      .catch(() => {
+        if (active) setDeploymentStatus('error')
+      })
+    return () => { active = false }
+  }, [reloadKey])
+
+  function retryCatalog() {
+    setCatalogStatus('loading')
+    setDeploymentStatus('loading')
+    setReloadKey(key => key + 1)
+  }
 
   const cartCount = Object.values(cart).reduce((sum, qty) => sum + qty, 0)
 
@@ -61,7 +97,7 @@ function App() {
     if (sort === 'rating') result = [...result].sort((a, b) => b.rating - a.rating)
 
     return result
-  }, [category, search, sort])
+  }, [products, category, search, sort])
 
   const subtotal = products.reduce(
     (sum, product) => sum + product.price * (cart[product.id] || 0),
@@ -105,16 +141,33 @@ function App() {
     }
   }
 
-  function placeOrder(event) {
+  // Sends the order to POST /api/orders. The server validates it and calculates the
+  // real total; nothing is stored and no payment is taken (demo checkout).
+  async function placeOrder(event) {
     event.preventDefault()
-    if (!customerName.trim() || cartCount === 0) return
-    setOrderNumber(`BF-${Date.now().toString().slice(-8)}`)
-    setOrderPlaced(true)
-    setCheckout(false)
-    setCart({})
-    setCoupon('')
-    setAppliedCoupon(false)
-    setMessage('')
+    if (!customerName.trim() || cartCount === 0 || submitting) return
+    setSubmitting(true)
+    setOrderError('')
+    try {
+      const { order } = await createOrder({
+        customerName: customerName.trim(),
+        items: Object.entries(cart).map(([id, quantity]) => ({ productId: Number(id), quantity })),
+        couponCode: appliedCoupon ? 'BLACK10' : undefined,
+      })
+      setOrderNumber(order.orderNumber)
+      setOrderTotal(order.total)
+      setOrderPlaced(true)
+      setCheckout(false)
+      setCart({})
+      setCoupon('')
+      setAppliedCoupon(false)
+      setMessage('')
+    } catch (error) {
+      const detail = error.details?.[0]?.message
+      setOrderError(detail ? `${error.message} ${detail}` : error.message)
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -222,8 +275,16 @@ function App() {
             </div>
           </div>
 
+          {catalogStatus === 'loading' && <p className="empty-state" role="status">Loading the sale…</p>}
+          {catalogStatus === 'error' && (
+            <div className="empty-state catalog-error" role="alert">
+              <p>We couldn't load products. {catalogError}</p>
+              <button className="primary-button" onClick={retryCatalog}>Try again ↻</button>
+            </div>
+          )}
+
           <div className="product-grid">
-            {filteredProducts.map(product => (
+            {catalogStatus === 'ready' && filteredProducts.map(product => (
               <article className="product-card" key={product.id}>
                 <div className="product-image" style={{ background: product.color }}>
                   <span className="product-tag">{product.tag}</span>
@@ -241,7 +302,11 @@ function App() {
               </article>
             ))}
           </div>
-          {filteredProducts.length === 0 && <p className="empty-state">No products found. Try another search.</p>}
+          {catalogStatus === 'ready' && filteredProducts.length === 0 && (
+            <p className="empty-state">
+              {products.length === 0 ? 'No products are available right now.' : 'No products found. Try another search.'}
+            </p>
+          )}
         </section>
 
         <section className="sale-banner" id="story">
@@ -304,15 +369,16 @@ function App() {
               <h3>Almost yours.</h3>
               <p>Enter a name to simulate placing your order. No payment details are needed.</p>
               <label htmlFor="customer-name">Your name</label>
-              <input id="customer-name" required value={customerName} onChange={event => setCustomerName(event.target.value)} placeholder="Enter your name" />
-              <button className="primary-button" type="submit">Place demo order ↗</button>
-              <button className="cancel-button" type="button" onClick={() => setCheckout(false)}>Cancel</button>
+              <input id="customer-name" required maxLength={60} value={customerName} onChange={event => setCustomerName(event.target.value)} placeholder="Enter your name" />
+              {orderError && <p className="order-error" role="alert">{orderError}</p>}
+              <button className="primary-button" type="submit" disabled={submitting}>{submitting ? 'Placing order…' : 'Place demo order ↗'}</button>
+              <button className="cancel-button" type="button" onClick={() => { setCheckout(false); setOrderError('') }}>Cancel</button>
             </form>
           )}
 
           {orderPlaced && (
             <div className="order-success" role="status">
-              <span>✓</span><div><div className="eyebrow">ORDER CONFIRMED</div><h3>Thank you, {customerName}!</h3><p>Your demo order number is <strong>{orderNumber}</strong>. No real payment was made.</p></div>
+              <span>✓</span><div><div className="eyebrow">ORDER CONFIRMED</div><h3>Thank you, {customerName}!</h3><p>Your demo order number is <strong>{orderNumber}</strong>{orderTotal !== null && <> for <strong>{money(orderTotal)}</strong></>}. No real payment was made and the order is not stored.</p></div>
             </div>
           )}
         </section>
@@ -321,7 +387,13 @@ function App() {
       <footer className="footer">
         <a className="brand footer-brand" href="#home"><span className="brand-mark">B.</span><span>black<span className="brand-light">friday</span></span></a>
         <p>Good things, better prices. Made for the everyday.</p>
-        <span className="footer-status"><span className="live-dot" /> LOCAL DEMO · V1.0.0</span>
+        {/* Live deployment info from GET /api/version — proves which release and environment served this page. */}
+        <span className={`footer-status deploy-${deploymentStatus === 'ready' ? deployment.color : deploymentStatus}`} data-testid="deployment-info">
+          <span className="live-dot" />{' '}
+          {deploymentStatus === 'loading' && 'CHECKING VERSION…'}
+          {deploymentStatus === 'error' && 'VERSION UNAVAILABLE'}
+          {deploymentStatus === 'ready' && `${deployment.color.toUpperCase()} · V${deployment.version}`}
+        </span>
         <small>© 2026 Black Friday Studio. Student DevOps project demo.</small>
       </footer>
     </div>
