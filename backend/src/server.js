@@ -12,6 +12,7 @@ const server = app.listen(config.port, () => {
     version: config.appVersion,
     color: config.deployColor,
     environment: config.nodeEnv,
+    storefront: app.locals.staticEnabled ? config.staticDir : 'not found (API-only mode)',
   })
 })
 

@@ -2,13 +2,25 @@
 // Each suite starts the app on a random free port (port 0) and stops it afterwards.
 import { test, describe, before, after } from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createApp } from '../src/app.js'
 import { loadConfig } from '../src/config.js'
 
 process.env.LOG_LEVEL = 'silent'
 
+// By default tests run API-only (no storefront), so results don't depend on local build output.
+const NO_STATIC_DIR = join(tmpdir(), 'bf-test-no-static-dir-does-not-exist')
+
 async function startServer(envOverrides = {}) {
-  const config = loadConfig({ APP_VERSION: '9.9.9-test', DEPLOY_COLOR: 'green', NODE_ENV: 'test', ...envOverrides })
+  const config = loadConfig({
+    APP_VERSION: '9.9.9-test',
+    DEPLOY_COLOR: 'green',
+    NODE_ENV: 'test',
+    STATIC_DIR: NO_STATIC_DIR,
+    ...envOverrides,
+  })
   const app = createApp(config)
   const server = await new Promise(resolve => {
     const s = app.listen(0, () => resolve(s))
@@ -214,6 +226,51 @@ describe('Simulated broken release (FORCE_UNHEALTHY=true)', () => {
     const res = await fetch(`${baseUrl}/health`)
     assert.equal(res.status, 503)
     assert.equal((await res.json()).status, 'unhealthy')
+  })
+})
+
+describe('Serving the built storefront (STATIC_DIR)', () => {
+  let server
+  let baseUrl
+  let staticDir
+
+  before(async () => {
+    staticDir = mkdtempSync(join(tmpdir(), 'bf-static-'))
+    mkdirSync(join(staticDir, 'assets'))
+    writeFileSync(join(staticDir, 'index.html'), '<!doctype html><title>Black Friday</title><div id="root"></div>')
+    writeFileSync(join(staticDir, 'assets', 'index-abc123.js'), 'console.log("app")')
+    ;({ server, baseUrl } = await startServer({ STATIC_DIR: staticDir }))
+  })
+  after(async () => {
+    await new Promise(resolve => server.close(resolve))
+    rmSync(staticDir, { recursive: true, force: true })
+  })
+
+  test('serves index.html at / with no-cache and a CSP header', async () => {
+    const res = await fetch(`${baseUrl}/`)
+    assert.equal(res.status, 200)
+    assert.match(res.headers.get('content-type'), /text\/html/)
+    assert.equal(res.headers.get('cache-control'), 'no-cache')
+    assert.match(res.headers.get('content-security-policy'), /script-src 'self'/)
+    assert.match(await res.text(), /Black Friday/)
+  })
+
+  test('serves hashed assets with long-lived immutable caching', async () => {
+    const res = await fetch(`${baseUrl}/assets/index-abc123.js`)
+    assert.equal(res.status, 200)
+    assert.match(res.headers.get('cache-control'), /immutable/)
+  })
+
+  test('API routes still work and unknown API routes still return JSON 404', async () => {
+    assert.equal((await fetch(`${baseUrl}/api/products`)).status, 200)
+    const res = await fetch(`${baseUrl}/api/nope`)
+    assert.equal(res.status, 404)
+    assert.equal((await res.json()).error.code, 'NOT_FOUND')
+  })
+
+  test('does not serve files outside the static folder', async () => {
+    const res = await fetch(`${baseUrl}/..%2f..%2fpackage.json`)
+    assert.notEqual(res.status, 200)
   })
 })
 

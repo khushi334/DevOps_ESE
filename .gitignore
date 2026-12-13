@@ -1,6 +1,10 @@
 # ---- Dependencies & build output ----
 node_modules/
 dist/
+# frontend build copied into the backend for packaging (generated, not source)
+backend/public/
+# deployment package produced by the build
+*.zip
 coverage/
 *.log
 

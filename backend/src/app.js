@@ -1,5 +1,7 @@
 // Builds the Express application. Kept separate from server.js so tests can start it on any port.
 import { randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { join, sep } from 'node:path'
 import express from 'express'
 import { products, findProduct } from './data/products.js'
 import { validateOrder } from './orders.js'
@@ -19,11 +21,24 @@ export function createApp(config) {
   app.set('trust proxy', 1) // trust exactly one proxy hop: the Application Load Balancer
 
   // Basic security headers (kept dependency-free).
+  // The CSP allows only this site's own scripts, plus Google Fonts used by App.css.
   app.use((req, res, next) => {
     res.set({
       'X-Content-Type-Options': 'nosniff',
       'X-Frame-Options': 'DENY',
       'Referrer-Policy': 'no-referrer',
+      'Content-Security-Policy': [
+        "default-src 'self'",
+        "script-src 'self'",
+        "style-src 'self' https://fonts.googleapis.com",
+        "font-src 'self' https://fonts.gstatic.com",
+        "img-src 'self' data:",
+        "connect-src 'self'",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+      ].join('; '),
     })
     next()
   })
@@ -98,6 +113,21 @@ export function createApp(config) {
     // Demo only: the order is NOT stored and no payment is taken.
     res.status(201).json({ order: result.order, persisted: false, demo: true })
   })
+
+  // Built storefront (frontend/dist), served from the same server as the API so each
+  // blue/green instance is one self-contained app behind the load balancer.
+  app.locals.staticEnabled = Boolean(config.staticDir && existsSync(join(config.staticDir, 'index.html')))
+  if (app.locals.staticEnabled) {
+    app.use(express.static(config.staticDir, {
+      index: 'index.html',
+      setHeaders(res, filePath) {
+        // Vite gives files in /assets content-hashed names, so they can be cached forever.
+        // index.html must always be re-checked so a new release is picked up immediately.
+        const hashed = filePath.includes(`${sep}assets${sep}`)
+        res.set('Cache-Control', hashed ? 'public, max-age=31536000, immutable' : 'no-cache')
+      },
+    }))
+  }
 
   // Unknown routes.
   app.use((req, res) => sendError(res, 404, 'NOT_FOUND', `Route ${req.method} ${req.path} was not found.`))
