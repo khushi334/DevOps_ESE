@@ -1,0 +1,36 @@
+[Unit]
+Description=Black Friday storefront and API (UC03 blue-green demo)
+# The app only listens on a local port, so it needs the basic network stack, not
+# "network-online" (waiting for that can add minutes when it is slow to be reached).
+After=network.target
+
+[Service]
+Type=simple
+User=bfapp
+Group=bfapp
+WorkingDirectory=/opt/blackfriday/app
+EnvironmentFile=/etc/blackfriday/app.env
+ExecStart=/usr/bin/node-22 src/server.js
+Restart=on-failure
+RestartSec=3
+# The app finishes in-flight requests on SIGTERM (see src/server.js).
+TimeoutStopSec=15
+
+# JSON logs are appended here; the CloudWatch agent ships this file to CloudWatch Logs.
+StandardOutput=append:/var/log/blackfriday/app.log
+StandardError=append:/var/log/blackfriday/app.log
+
+# Hardening: least privilege for the app process.
+NoNewPrivileges=true
+CapabilityBoundingSet=
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/log/blackfriday
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

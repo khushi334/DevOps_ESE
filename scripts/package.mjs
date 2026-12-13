@@ -15,7 +15,7 @@
 //
 // CodeBuild zips artifact/ and stores it in S3; CodeDeploy downloads and unpacks it.
 import { execSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -86,6 +86,13 @@ if (missing.length > 0) {
 }
 for (const name of deployFiles.filter(name => !missing.includes(name))) {
   cpSync(join(root, name), join(out, name), { recursive: true })
+}
+// CodeDeploy executes hook scripts directly, so they must be executable on Linux.
+const scriptsDir = join(out, 'deploy', 'scripts')
+if (existsSync(scriptsDir)) {
+  for (const file of readdirSync(scriptsDir).filter(f => f.endsWith('.sh'))) {
+    chmodSync(join(scriptsDir, file), 0o755)
+  }
 }
 
 console.log(`\nPackage ready: ${out}`)

@@ -1,0 +1,42 @@
+# AWS CodeDeploy application specification (EC2, in-place deployment)
+#
+# Each deployment targets ONE environment: the "blue" or the "green" deployment group.
+# Only the idle environment is deployed to; the live one keeps serving customers.
+# The load balancer switch happens later in the pipeline, after manual approval.
+#
+# Lifecycle order on each instance:
+#   ApplicationStop -> (download) -> BeforeInstall -> Install (copy files)
+#   -> AfterInstall -> ApplicationStart -> ValidateService
+# If any hook fails, the deployment fails, and the pipeline stops before traffic is switched.
+version: 0.0
+os: linux
+
+files:
+  - source: app
+    destination: /opt/blackfriday/app
+
+file_exists_behavior: OVERWRITE
+
+hooks:
+  ApplicationStop:
+    - location: deploy/scripts/stop_app.sh
+      timeout: 60
+      runas: root
+  BeforeInstall:
+    - location: deploy/scripts/before_install.sh
+      # Normally Node.js is preinstalled at instance boot (launch template user data);
+      # this allows time to install it here if it is missing.
+      timeout: 600
+      runas: root
+  AfterInstall:
+    - location: deploy/scripts/after_install.sh
+      timeout: 60
+      runas: root
+  ApplicationStart:
+    - location: deploy/scripts/start_app.sh
+      timeout: 60
+      runas: root
+  ValidateService:
+    - location: deploy/scripts/validate_service.sh
+      timeout: 120
+      runas: root
