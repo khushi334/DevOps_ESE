@@ -21,13 +21,24 @@ coverage/
 *.pfx
 credentials
 .aws/
+# SSH / PuTTY private keys
+id_rsa*
+id_ecdsa*
+id_ed25519*
+*.ppk
+# npm auth tokens can live in .npmrc
+.npmrc
 
 # ---- Terraform ----
 .terraform/
 *.tfstate
 *.tfstate.*
 *.tfvars
+*.tfvars.json
 !*.tfvars.example
+# Terraform CLI config can contain API tokens
+.terraformrc
+terraform.rc
 crash.log
 crash.*.log
 *.tfplan

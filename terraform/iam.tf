@@ -35,6 +35,17 @@ data "aws_iam_policy_document" "ec2_releases" {
     actions   = ["s3:GetObject", "s3:GetObjectVersion"]
     resources = ["${aws_s3_bucket.artifacts.arn}/releases/*"]
   }
+
+  # Listing (releases/ only) turns a missing bundle into a clear "not found" instead of "access denied".
+  statement {
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.artifacts.arn]
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["releases/*"]
+    }
+  }
 }
 
 resource "aws_iam_role_policy" "ec2_releases" {
@@ -122,7 +133,7 @@ data "aws_iam_policy_document" "codebuild_common" {
     for_each = each.key == "build" ? [1] : []
     content {
       sid       = "WriteBuildOutput"
-      actions   = ["s3:PutObject"]
+      actions   = ["s3:PutObject", "s3:PutObjectAcl"]
       resources = ["${aws_s3_bucket.artifacts.arn}/${local.pipeline_artifact_prefix}/*"]
     }
   }
@@ -232,7 +243,7 @@ resource "aws_iam_role" "codepipeline" {
 data "aws_iam_policy_document" "codepipeline" {
   statement {
     sid       = "ArtifactStore"
-    actions   = ["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject"]
+    actions   = ["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject", "s3:PutObjectAcl"]
     resources = ["${aws_s3_bucket.artifacts.arn}/${local.pipeline_artifact_prefix}/*"]
   }
 

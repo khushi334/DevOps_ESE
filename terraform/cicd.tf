@@ -318,8 +318,9 @@ resource "aws_codepipeline" "main" {
       version  = "1"
       configuration = merge(
         {
-          CustomData         = "Release #{DeployVars.APP_VERSION} is running on the IDLE environment (#{DeployVars.IDLE_COLOR}). Test it at #{DeployVars.TEST_URL} and approve to make it LIVE."
-          ExternalEntityLink = "#{DeployVars.TEST_URL}"
+          CustomData = "Release #{DeployVars.APP_VERSION} is running on the IDLE environment (#{DeployVars.IDLE_COLOR}). Test it at #{DeployVars.TEST_URL} and approve to make it LIVE."
+          # A plain URL (known to Terraform) so pipeline creation never rejects the link field.
+          ExternalEntityLink = "http://${aws_lb.main.dns_name}:${local.test_port}"
         },
         var.alarm_email != "" ? { NotificationArn = aws_sns_topic.notifications[0].arn } : {}
       )
