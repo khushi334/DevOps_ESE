@@ -270,7 +270,9 @@ resource "aws_codepipeline" "main" {
         ConnectionArn    = aws_codestarconnections_connection.github.arn
         FullRepositoryId = var.github_repository
         BranchName       = var.github_branch
-        DetectChanges    = "true"
+        # Off while GitHub Actions is the active CI/CD (see github_actions.tf), so a push
+        # never starts two deployments at once. The pipeline can still be run manually.
+        DetectChanges = tostring(var.codepipeline_auto_trigger)
       }
     }
   }
@@ -318,9 +320,10 @@ resource "aws_codepipeline" "main" {
       version  = "1"
       configuration = merge(
         {
-          CustomData = "Release #{DeployVars.APP_VERSION} is running on the IDLE environment (#{DeployVars.IDLE_COLOR}). Test it at #{DeployVars.TEST_URL} and approve to make it LIVE."
-          # A plain URL (known to Terraform) so pipeline creation never rejects the link field.
-          ExternalEntityLink = "http://${aws_lb.main.dns_name}:${local.test_port}"
+          CustomData = "Release #{DeployVars.APP_VERSION} is running on the IDLE environment (#{DeployVars.IDLE_COLOR}). Test it at ${local.approval_test_url} and approve to make it LIVE."
+          # A plain URL (known to Terraform) so pipeline creation never rejects the link field:
+          # the HTTPS address of the test (idle) environment when enabled, else the ALB test listener.
+          ExternalEntityLink = local.approval_test_url
         },
         var.alarm_email != "" ? { NotificationArn = aws_sns_topic.notifications[0].arn } : {}
       )

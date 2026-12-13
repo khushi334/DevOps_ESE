@@ -1,10 +1,20 @@
+output "live_https_url" {
+  description = "Production site over HTTPS (CloudFront in front of the ALB live listener)."
+  value       = coalesce(local.https_live_url, "not enabled (set enable_https_cdn = true after AWS verifies the account for CloudFront)")
+}
+
+output "test_https_url" {
+  description = "IDLE colour over HTTPS (CloudFront in front of the ALB test listener)."
+  value       = coalesce(local.https_test_url, "not enabled (set enable_https_cdn = true after AWS verifies the account for CloudFront)")
+}
+
 output "live_url" {
-  description = "Production site (whichever colour is live)."
+  description = "Production site directly on the ALB (plain HTTP; used by pipeline checks)."
   value       = "http://${aws_lb.main.dns_name}"
 }
 
 output "test_url" {
-  description = "Test listener serving the IDLE colour (review a release here before approving)."
+  description = "Test listener serving the IDLE colour directly on the ALB (plain HTTP)."
   value       = "http://${aws_lb.main.dns_name}:${local.test_port}"
 }
 

@@ -118,6 +118,18 @@ variable "log_retention_days" {
   default     = 7
 }
 
+variable "enable_https_cdn" {
+  description = "Create CloudFront distributions that give the live and test sites HTTPS links. New AWS accounts must first be verified by AWS Support for CloudFront; until then leave this false."
+  type        = bool
+  default     = false
+}
+
+variable "codepipeline_auto_trigger" {
+  description = "Start CodePipeline automatically on every push. Set false while GitHub Actions deploys (only one CI/CD system should react to a push)."
+  type        = bool
+  default     = true
+}
+
 variable "alarm_email" {
   description = "Optional email for alarm and approval notifications. Leave empty to skip email (alarms still show in the console)."
   type        = string

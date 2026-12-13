@@ -4,7 +4,9 @@
 
 resource "aws_s3_bucket" "artifacts" {
   # Account ID makes the globally unique bucket name predictable.
-  bucket = "${local.name}-artifacts-${local.account_id}"
+  # The region is part of the name: S3 names are global, and a deleted bucket's name cannot be
+  # reused in another region straight away (seen when moving this stack between regions).
+  bucket = "${local.name}-artifacts-${local.account_id}-${var.aws_region}"
   # Lets `terraform destroy` delete the bucket even when it still holds artifacts.
   force_destroy = true
 }
