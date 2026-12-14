@@ -1,533 +1,269 @@
 # UC03 – Blue-Green CI/CD Pipeline: Demo and Viva Guide
 
-Project: Black Friday Sale storefront (React + Node.js/Express) with a blue-green release process.
-Repository: `Shalu004/DevOps_ESE` (branch `main`).
+Project: Black Friday Sale storefront (React + Node.js/Express), released with blue-green deployment.
+Repository: `Shalu004/DevOps_ESE` (branch `main`). AWS region: `ap-south-1` (Mumbai).
 
-> **The honest one-line status (say this early):**
-> The AWS pipeline is fully written as code (Terraform, CodeBuild, CodeDeploy, CodePipeline), but it
-> has **not been deployed**: our AWS account belongs to an AWS Organization whose service control
-> policy blocks the EC2 and SSM calls Terraform needs. So today we demonstrate the **same blue-green
-> process locally with Docker**, using the same application package, build checks and health checks.
+> **One-line status (say this early):**
+> The project runs on AWS. Every push to `main` is built, scanned and tested by GitHub Actions,
+> deployed by AWS CodeDeploy to the idle colour, and switched live by the load balancer after a
+> manual approval. The infrastructure is Terraform. HTTPS and the AWS CodePipeline version are
+> written but switched off, because of two AWS account limits (section 5).
+
+| | URL |
+|---|---|
+| LIVE (port 80) | http://uc03-bf-alb-1344002421.ap-south-1.elb.amazonaws.com |
+| TEST, the idle colour (port 8080) | http://uc03-bf-alb-1344002421.ap-south-1.elb.amazonaws.com:8080 |
+| Pipeline | https://github.com/Shalu004/DevOps_ESE/actions |
+
+The footer of each page shows the colour and version, e.g. `BLUE · V1.1.0`.
+Always type `http://`. The site has no HTTPS, and some browsers try `https://` automatically.
 
 ---
 
 ## 0. Before you present (5 minutes before)
 
-1. Start **Docker Desktop** and wait until it says *Engine running*.
-2. Open **VS Code → Terminal → New Terminal** (PowerShell) and go to the project folder.
-   Every command in this guide must be run from this folder, **not** from `backend\`:
-   ```powershell
-   cd C:\Users\musha\OneDrive\Desktop\ese_DEVOPS
-   ```
-3. Check the demo is running and healthy:
-   ```powershell
-   node local-demo/bluegreen.mjs status
-   ```
-   Expected (the state on 13 Dec 2026, 22:27 IST):
-   ```
-     LIVE http://localhost:8000  ->  BLUE   1.1.0  healthy
-     TEST http://localhost:8001  ->  GREEN  1.1.0  healthy
-   ```
-   If the versions differ because you rehearsed, that is fine. Read the colours and versions
-   from this output and use them in place of the ones in this guide.
-   If it says *"The demo is not running"*, use the reset in [section 8](#8-optional-reset-to-a-clean-starting-point).
-4. Open two browser tabs: <http://localhost:8000> (LIVE) and <http://localhost:8001> (TEST).
-   The **footer** of each page shows the colour and version, e.g. `BLUE · V1.1.0`.
-
-**Rules while presenting**
-
-- Never add `--yes` during the presentation. Then nothing can go live unless you type `yes` yourself.
-- Do **not** press Ctrl+C while a release is validating (the ~30-second health-check wait).
-- `rollback` is a **toggle**: it swaps LIVE and TEST. Run it **once**.
-- Run each `release` command **once**. Running the same release twice deploys it to both colours.
+1. Open 4 things:
+   1. Tab 1: the **LIVE** URL
+   2. Tab 2: the **TEST** URL
+   3. Tab 3: the **Actions** page, logged in to GitHub as Shalu004
+   4. **VS Code** with a terminal (PowerShell) in `C:\Users\musha\OneDrive\Desktop\ese_DEVOPS`
+2. Scroll tabs 1 and 2 to the footer. Note which colour and version each shows. The colours swap
+   after every release, so always read the current state rather than assuming it.
+3. Run `git pull` so your local copy matches GitHub.
+4. Decide the next version number. It is one higher than the live version (for example, if live
+   is 1.2.0, use 1.3.0). Also decide a word to change on the page.
 
 ---
 
-## 1. Presentation flow (about 6 minutes)
+## 1. Presentation script (about 8 minutes)
 
-| Time | What you show | What you say |
-|---|---|---|
-| 0:00–0:45 | Title, problem | A sale site cannot go down during a release. Blue-green keeps two identical environments: one serves customers (LIVE), the other receives the new release (IDLE). We test the idle one, then switch traffic in one step, and can switch back instantly. |
-| 0:45–1:45 | Architecture ([section 6](#6-viva-points)) | The AWS design: GitHub → CodePipeline → CodeBuild → CodeDeploy to the idle Auto Scaling group → manual approval → swap the load balancer listeners. Give the honest status statement from the top of this guide. |
-| 1:45–2:15 | Current state ([section 2](#2-show-the-current-environments-live-blue-test-green)) | LIVE is BLUE, TEST is GREEN. Point at the two footers. |
-| 2:15–4:00 | Successful release + approval ([section 3](#3-successful-release-with-manual-approval)) | The stages run: secret scan / audit / lint / 24 tests, package, deploy to idle, validate. At the approval prompt, show LIVE is still the old version while TEST has the new one. Type `yes`. |
-| 4:00–4:30 | Rollback ([section 3.4](#34-optional-instant-rollback-30-seconds)) | One command switches back. Nothing is rebuilt or redeployed. |
-| 4:30–5:30 | Failed deployment ([section 4](#4-failed-deployment-and-automatic-recovery)) | A deliberately broken release fails its health check. It is removed automatically and the previous idle release is restored. Customers on LIVE never see it. |
-| 5:30–6:30 | Proven vs not yet on AWS ([section 5](#5-what-the-local-simulation-proves--and-what-it-does-not)), security, cost, cleanup | Be explicit about what was and was not tested. |
-| 6:30–7:00 | Questions | |
+### Step 1: Show the live site (1 min)
+**Do:** show tab 1 and scroll to the footer.
+**Say:** *"This is our Black Friday store on AWS. There are two identical servers, blue and green,
+behind a load balancer. One serves customers on port 80. The other is idle, and we use it to test
+the next release on port 8080."*
+
+### Step 2: Make a change and push it (1 min)
+**Do:** open `frontend/src/App.jsx`. Find the line with the text `className="hero-note"` (around
+line 210) and change the words inside it, e.g. `Mega deals!`. Save. Then run:
+```powershell
+cd backend; npm version 1.3.0 --no-git-tag-version; cd ..
+git add -A
+git commit -m "Release 1.3.0: new sale text"
+git push origin main
+```
+**Say:** *"I changed the page and the version, and pushed to GitHub. That is all a developer does.
+From here, everything is automatic."*
+
+### Step 3: Watch the pipeline (about 3–4 min)
+**Do:** on tab 3, click the new run (it has your commit message).
+**Say while it runs:**
+- *"Job 1 is CI. It runs a gitleaks secret scan, `npm audit`, ESLint and 24 automated tests. If any
+  check fails, the run stops here and customers are never affected."*
+- *"Job 2 is CD. GitHub logs in to AWS with a short-lived OIDC token, with no stored keys. The
+  bundle goes to S3, and CodeDeploy installs it only on the idle colour, then it is smoke-tested."*
+- *"Now it has stopped at the approval gate. Nothing reaches customers without a human approving."*
+
+### Step 4: Test before going live (1 min)
+**Do:** refresh tab 2 (TEST). It shows your new text and the new version. Refresh tab 1 (LIVE). It
+still shows the old version.
+**Say:** *"The new version runs on the idle colour and can be tested, while customers still see the
+old one. That is the core idea of blue-green."*
+
+### Step 5: Approve, and live switches instantly (1 min)
+**Do:** on tab 3, click **Review deployments**, tick **production**, then click **Approve and
+deploy**. When the last job turns green (about 30 s), refresh tab 1.
+**Say:** *"After approval, the load balancer's live listener was pointed at the new colour. It is
+instant, with no DNS change and no downtime. The old version stays on the other colour, ready for
+rollback."*
+
+### Step 6 (optional): Rollback (1 min)
+**Do:** on tab 3, click **Rollback** in the left menu, then **Run workflow**, then **Run
+workflow**. After about 30 s, refresh tab 1. The previous version is live again.
+**Say:** *"If a release has a problem, one click puts the previous version back. Nothing is rebuilt."*
+
+### Optional: show the AWS side
+These can be opened in the AWS console (region **Asia Pacific (Mumbai)**):
+- **CodeDeploy:** Applications → `uc03-bf-app` → Deployments. It shows one deployment per release,
+  with its lifecycle hooks.
+- **EC2:** Target groups `uc03-bf-blue-tg` and `uc03-bf-green-tg`. Both are healthy.
+- **EC2:** Load balancer `uc03-bf-alb` → Listeners. Port 80 points at the live colour.
+- **CloudWatch:** Dashboard `uc03-bf-blue-green`; log group `/uc03-bf/app`.
+- **CloudTrail:** Event history, event name `ModifyListener`. The user name is
+  `gha-switch-<run id>`, which proves the pipeline made the switch.
 
 ---
 
-## 2. Show the current environments (LIVE BLUE, TEST GREEN)
+## 2. If something goes wrong
 
-```powershell
-# The containers: router (load balancer), blue, green
-docker ps --filter name=bf-
-
-# Which colour is LIVE and which is TEST, with version and health
-node local-demo/bluegreen.mjs status
-
-# Ask each environment who it is
-Invoke-RestMethod http://localhost:8000/api/version
-Invoke-RestMethod http://localhost:8001/api/version
-
-# The health endpoint the checks use
-Invoke-RestMethod http://localhost:8000/health
-
-# The router tells you which environment answered
-(Invoke-WebRequest http://localhost:8000/ -UseBasicParsing).Headers['X-Environment']
-
-# Open both in the browser, then scroll to the footer
-Start-Process http://localhost:8000
-Start-Process http://localhost:8001
-```
-
-What to point out:
-- `bf-router` publishes the ports: 8000 → LIVE and 8001 → TEST. It plays the AWS Application
-  Load Balancer's role (listener :80 = live, :8080 = test).
-- `/api/version` on 8000 says `color : blue`; on 8001 it says `color : green`.
-- The `X-Environment` header is `blue` on port 8000.
+| Problem | What to do |
+|---|---|
+| `git push` asks you to log in | Sign in to GitHub in the popup |
+| A job fails (red ✗) in CI | Say: *"This is CI protecting production. A failed check stops the release."* Show that LIVE still works. |
+| A job fails in deploy | LIVE is untouched, because the switch never ran. CodeDeploy is set to roll the idle colour back automatically. This is not yet tested on AWS. |
+| A page does not load | Make sure the URL starts with `http://`, not `https://` |
+| AWS is unreachable | Use the backup demo (section 8) |
 
 ---
 
-## 3. Successful release with manual approval
+## 3. Verified on AWS (evidence)
 
-### 3.1 Start the release
-
-```powershell
-node local-demo/bluegreen.mjs release --version 1.2.0
-```
-
-It takes about 45–60 seconds. If time is short, add `--skip-checks` to skip stage 2.
-Say that you skipped it.
-
-### 3.2 What appears, stage by stage
-
-```
-=== Stage 1: Source ===
-  Commit <latest commit> on main
-```
-If there are uncommitted changes, an extra line says
-`Note: there are uncommitted changes; they are included in this local build`. It is harmless.
-
-```
-=== Stage 2: Build checks (secret scan, audit, lint, tests) ===
-  gitleaks is not installed locally: secret scan skipped here (it runs in CodeBuild)
-  $ npm audit --audit-level=high   (in backend)
-found 0 vulnerabilities
-  ...  eslint ...
-ℹ tests 24
-ℹ pass 24
-ℹ fail 0
-```
-These checks mirror `buildspec.yml`, the AWS build. If `npm audit` fails because a new advisory
-was published, say so: *the build check is doing its job*. Then re-run with `--skip-checks`.
-
-```
-=== Stage 3: Package and build image ===
-  $ node scripts/package.mjs --strict
-  ...
-  OK  image bf-app:1.2.0 built
-```
-
-```
-=== Stage 4: Deploy to the IDLE environment and validate ===
-  LIVE is BLUE; deploying 1.2.0 to the IDLE environment GREEN
-  Stopped previous idle release 1.1.0
-  Started bf-green; validating through the TEST port http://localhost:8001
-  OK  /health returns 200
-  OK  /api/version reports 1.2.0 on green
-  OK  /api/products returns 8 products
-  OK  storefront page is served
-  OK  1.2.0 is healthy on GREEN (not live yet). Test it at http://localhost:8001
-```
-These are the same four checks as `deploy/scripts/validate_service.sh`, the CodeDeploy
-*ValidateService* hook.
-
-### 3.3 The manual approval prompt
-
-```
-=== Stage 5: Manual approval ===
-  Open http://localhost:8001 and check the new release (footer shows the colour and version).
-  Approve switching LIVE traffic to GREEN? Type "yes" to approve:
-```
-
-**Leave the prompt waiting**, then show:
-- <http://localhost:8000> footer: still `BLUE · V1.1.0`. Customers are unaffected.
-- <http://localhost:8001> footer: `GREEN · V1.2.0`. The new release is ready for testing.
-
-Type `yes` and press Enter:
-```
-=== Stage 6: Switch traffic ===
-  SWITCH: LIVE BLUE -> GREEN (1.2.0)
-  Pre-switch check of the target through the TEST port:
-  OK  ... (4 checks)
-  Router updated; verifying the LIVE port:
-  OK  ... (4 checks)
-  OK  LIVE traffic is now on GREEN 1.2.0 at http://localhost:8000
-  BLUE is now idle and kept for instant rollback (TEST port http://localhost:8001)
-```
-Refresh <http://localhost:8000>. The footer is now `GREEN · V1.2.0`.
-
-If you type anything other than `yes`:
-```
-  Not approved. The release stays on the idle GREEN environment; LIVE is unchanged.
-  Approve later with: node local-demo/bluegreen.mjs approve
-```
-
-Then run `node local-demo/bluegreen.mjs status`:
-```
-  LIVE http://localhost:8000  ->  GREEN  1.2.0  healthy
-  TEST http://localhost:8001  ->  BLUE   1.1.0  healthy
-```
-
-### 3.4 Optional: instant rollback (30 seconds)
-
-```powershell
-node local-demo/bluegreen.mjs rollback
-```
-```
-  ROLLBACK: LIVE GREEN -> BLUE (1.1.0)
-  Pre-switch check of the target through the TEST port:
-  ...
-  OK  LIVE traffic is now on BLUE 1.1.0 at http://localhost:8000
-  GREEN is now idle and kept for instant rollback (TEST port http://localhost:8001)
-```
-The `ROLLBACK: LIVE X -> Y` line is printed *before* the checks, so it is the plan. The
-`OK LIVE traffic is now on …` line is the result.
-
-Rollback is a swap. Running it a second time switches back again. It refuses to switch to an
-environment that is empty or unhealthy.
-
----
-
-## 4. Failed deployment and automatic recovery
-
-This simulates a release that is broken in production. It sets `FORCE_UNHEALTHY=true`, which makes
-only `/health` return **503** (`backend/src/app.js`). The version, product and storefront checks are
-never reached, because validation stops at the first failure.
-
-### 4.1 Before: record the LIVE state
-
-```powershell
-node local-demo/bluegreen.mjs status
-Invoke-RestMethod http://localhost:8000/api/version
-docker exec bf-router head -1 /etc/nginx/conf.d/default.conf
-```
-The last command prints the router's record of which colour is live, e.g. `LIVE=blue IDLE=green`.
-
-### 4.2 Optional: watch live traffic in a second terminal
-
-Open a second terminal (**Terminal → New Terminal**) and run:
-```powershell
-while ($true) { try { $r = Invoke-RestMethod http://localhost:8000/api/version -TimeoutSec 3; "{0:HH:mm:ss} OK {1} {2}" -f (Get-Date), $r.color, $r.version } catch { "{0:HH:mm:ss} FAILED {1}" -f (Get-Date), $_.Exception.Message }; Start-Sleep -Milliseconds 500 }
-```
-Stop it later with Ctrl+C. It should print only `OK` lines with the same colour throughout.
-
-### 4.3 Run the broken release (no `--yes`)
-
-```powershell
-node local-demo/bluegreen.mjs release --version 1.3.0-broken --unhealthy --skip-checks
-$LASTEXITCODE
-```
-Check the spelling of `--unhealthy`. A misspelled flag is ignored, and the release would be a
-healthy one. Without `--yes`, it would then stop at the approval prompt, where you type `no`.
-
-Expected output, if you did the rollback in 3.4 (idle = GREEN with 1.2.0):
-```
-=== Stage 4: Deploy to the IDLE environment and validate ===
-  LIVE is BLUE; deploying 1.3.0-broken to the IDLE environment GREEN
-  FORCE_UNHEALTHY=true: this release is expected to FAIL validation
-  Stopped previous idle release 1.2.0
-  Started bf-green; validating through the TEST port http://localhost:8001
-  FAIL /health did not return 200 (last result: HTTP 503)
-  Last application log lines:
-    {"time":"...","level":"info","message":"request",...,"path":"/health","status":503,...}
-  Automatic rollback: previous idle release 1.2.0 restored on GREEN
-
-ERROR: Deployment FAILED. Traffic was never switched: LIVE is still BLUE.
-```
-`$LASTEXITCODE` prints `1`. The wait before `FAIL` is about 30 seconds (30 health-check attempts).
-
-If you skipped the rollback, the colours are reversed: LIVE is GREEN, the broken release goes
-to BLUE, and BLUE 1.1.0 is restored.
-
-### 4.4 After: prove LIVE did not change
-
-```powershell
-node local-demo/bluegreen.mjs status
-Invoke-RestMethod http://localhost:8000/health
-docker exec bf-router head -1 /etc/nginx/conf.d/default.conf
-docker ps --filter name=bf-
-```
-Check each of these:
-- LIVE has the same colour and version as in 4.1, and is `healthy`. `/health` shows `status : ok`.
-- The `LIVE=` record in the router is unchanged.
-- TEST is healthy again with its previous version.
-- There is no `bf-...-previous` container left.
-- The second terminal shows only `OK` lines.
-
-**What this maps to on AWS:** CodeDeploy's *ValidateService* hook fails, and the deployment group's
-automatic rollback (`auto_rollback_configuration`, event `DEPLOYMENT_FAILURE`) redeploys the last good
-revision. The pipeline stops before *Approval*, so the listeners are never swapped. This is the
-design only. It has not been run on AWS.
-
----
-
-## 5. What the local simulation proves – and what it does not
-
-### 5.1 Verified locally (with evidence)
+All of the following were run on 14 Dec 2026 in `ap-south-1` and checked afterwards with the AWS CLI.
 
 | Claim | Evidence |
 |---|---|
-| Backend tests pass | `backend/reports/junit.xml` (written 13 Dec 2026, 22:04 IST): 24 test cases, 0 failures. The same 24/24 appeared in the terminal output of the release run. |
-| Dependency audit is clean (high and above) | `npm audit --audit-level=high` printed `found 0 vulnerabilities` for backend and frontend in the same run |
-| Deployment package builds in strict mode | `node scripts/package.mjs --strict` succeeded, writing `version.json` with the commit |
-| New release goes to the IDLE side only, is validated, and waits for approval | Release output (section 3); container history in `docker events` |
-| Traffic switch and rollback, with checks before and after | Router reload log (`docker logs bf-router`, `SIGHUP` lines) and app request logs show the pre-check → switch → post-check order |
-| Broken release never reaches LIVE and the idle side is restored | `docker events`, 13 Dec 2026, 22:26:21–22:26:54 IST: `bf-green 1.2.0-broken` was created, failed, was destroyed after about 31 s, and `bf-green 1.1.0` was renamed back and started. There was **no router reload** in that window, and `bf-blue` (LIVE) was not restarted. |
-| Switching causes no failed requests locally | Development test on 13 Dec 2026, with a script requesting the LIVE port every 20 ms: 0 failures out of 532 requests during a switch, and 0 out of 75 during a rollback. During a failed release, all 1,460 LIVE requests were answered by the live colour. Re-run with section 4.2 to show this live. |
-| EC2 setup script and deployment hook scripts work on Amazon Linux 2023 | Tested in an Amazon Linux 2023 Docker container (with systemd) during development. Node 22 installed, CodeDeploy agent installed and running, app service started and validated. The CloudWatch agent could not start there, because a container has no EC2 metadata service. **This was not a real EC2 instance.** |
-| AWS traffic-switch scripts' logic | `pipeline/switch-traffic.sh` and `deploy-idle.sh` were run against a *fake* AWS CLI in 30 scenarios during development, and all passed. This tests the script logic only, not AWS. |
-| Terraform is syntactically valid | `terraform fmt -check` and `terraform validate` passed |
-| No secrets in the repository | gitleaks scan of the full Git history and the working folder: no leaks. The built frontend contains no keys. |
+| Infrastructure is created by Terraform | 67 resources in Terraform state (`terraform state list`) |
+| Both servers run and are healthy | Target groups `uc03-bf-blue-tg` and `uc03-bf-green-tg`: `healthy`. CodeDeploy agent and SSM agent are online. |
+| CodeDeploy installs releases on the idle colour | Deployments `d-WPV8EZ67M` (green, 1.0.0), `d-31WLJX87M` (blue, 1.1.0) and `d-3AF96397M` (blue, 1.1.0, started by GitHub Actions): all `Succeeded`, with all lifecycle hooks passing |
+| The GitHub Actions pipeline works end to end | Run `49168998387`: build, scan and test ✅ → deploy to idle ✅ → approval by Shalu004 ✅ → switch ✅ |
+| The switch was made by the pipeline, not by hand | CloudTrail `ModifyListener` at 03:47 IST, user `gha-switch-49168998387` |
+| Zero-downtime switch | Probe requesting the LIVE URL continuously: switch green → blue, **239 requests, 0 failed**; rollback blue → green, **280 requests, 0 failed** |
+| The idle colour is tested before going live | Before approval, TEST served the new version while LIVE still served the old one |
+| Monitoring exists | 4 CloudWatch alarms (state `OK`), dashboard `uc03-bf-blue-green`, app logs in `/uc03-bf/app` (one stream per colour and instance) |
+| No secrets in the repository | gitleaks scan of the folder and Git history: no leaks. It also runs in every pipeline build. |
+| GitHub cannot be used by other repos | IAM role trust allows only `repo:Shalu004/DevOps_ESE` on `main` or the `production` environment |
 
-### 5.2 NOT deployed or tested on AWS
+The first pipeline run failed at the AWS login. GitHub now sends the repo name with numeric IDs
+(`Shalu004@190094198/DevOps_ESE@1495191507`) in the OIDC token. The role's trust policy was updated
+to accept that form, and run #2 passed. This is a good real-world debugging story for the viva.
+
+---
+
+## 4. Not verified on AWS
+
+Be honest about these:
 
 | Item | Status |
 |---|---|
-| Any AWS resource for this project | **None exist.** No Terraform state was ever created. |
-| `terraform plan` | **Failed** in `ap-south-1` and in `us-east-1`. The errors were `ec2:DescribeAvailabilityZones` and `ssm:GetParameter` … *"with an explicit deny in a service control policy"* (organization policy `p-2ykickjd`). A complete plan was never produced. |
-| `terraform apply` / `destroy` | Never run |
-| CodePipeline, CodeBuild, CodeDeploy, console approval, GitHub connection | Never run in AWS |
-| ALB listener swap and AWS rollback project | Never run in AWS |
-| CloudWatch logs, alarms, dashboard, SNS email | Never created |
-| IAM roles, and the proposed least-privilege policies in `docs/iam/` | Never created or attached |
-| Real cost | Only an estimate from public prices (section 6.6). No bill exists. |
+| A **broken** release on AWS (CodeDeploy automatic rollback) | Designed (`auto_rollback_configuration` on `DEPLOYMENT_FAILURE`), and demonstrated in the local Docker demo. Not triggered on AWS. |
+| Alarms firing, SNS email | The alarms exist but have never fired. No alarm email is configured. |
+| The **Rollback** GitHub workflow | Run it in rehearsal before claiming it. The same swap script rolled back correctly on AWS when run by hand. |
 
-### 5.3 Differences between the local demo and the AWS design
+---
 
-| AWS design | Local demo |
-|---|---|
-| Application Load Balancer, listeners :80 / :8080 | nginx container, host ports 8000 / 8001 |
-| Two Auto Scaling groups of EC2 instances in 2 Availability Zones | Two containers on one laptop (no high availability) |
-| CodePipeline + CodeBuild + CodeDeploy | One Node.js script, `local-demo/bluegreen.mjs` |
-| Approval in the AWS console, with a link to the test URL | Typing `yes` in the terminal |
-| ALB health checks (`/health`, every 10 s, 2 failures = unhealthy) | Script health checks (`/health`, 30 attempts ~1 s apart) |
-| Release bundle stored in S3; systemd service on EC2 | Docker image `bf-app:<version>` |
-| gitleaks always runs in CodeBuild | gitleaks is skipped locally, because it is not installed |
-| CloudWatch logs, alarms and dashboard | Container logs (`docker logs bf-green`) |
+## 5. Known limitations (and what to say)
+
+- **HTTP only.** *"HTTPS through CloudFront is written in `terraform/cdn.tf` and switched off. AWS
+  refused CloudFront until the account is verified, which needs an AWS Support case."*
+- **CodePipeline and CodeBuild.** *"The AWS-native pipeline is defined in `terraform/cicd.tf`, but
+  this account's CodeBuild concurrency quota is 0, and the increase request is pending. GitHub
+  Actions runs exactly the same scripts. Switching back needs one Terraform variable."*
+- **One server per colour**, to keep cost low. It is not highly available.
+- **The IAM user `uc03-dev` has broad permissions.** Least-privilege policies are drafted in
+  `docs/iam/` but not applied. The GitHub role itself is least-privilege.
+- **The test listener (:8080) is open to the internet**, because the GitHub runner smoke-tests it
+  from outside AWS. It can be restricted with `test_listener_cidrs`.
+- **No database.** Products are in-memory sample data, and orders are not stored.
+
+**Do not say:** "zero downtime is guaranteed" (we measured 0 failures in two tests), "it is highly
+available", or "HTTPS works".
 
 ---
 
 ## 6. Viva points
 
-### 6.1 Architecture (AWS design, defined in `terraform/`)
+### 6.1 AWS services, in the order they are used
 
-```
-GitHub (main) --CodeConnections--> CodePipeline V2 (execution mode QUEUED)
-  1 Source        GitHub source action (change detection on)
-  2 Build         CodeBuild: gitleaks 8.30.1 (checksum-verified), npm audit, ESLint,
-                  24 tests (JUnit report), package -> artifact
-  3 DeployToIdle  CodeBuild runs pipeline/deploy-idle.sh: find idle colour from the
-                  ALB, upload bundle to S3, CodeDeploy in-place to the IDLE group,
-                  wait for healthy targets, smoke-test through :8080
-  4 Approval      Manual approval; message shows version, idle colour, test URL
-  5 SwitchTraffic CodeBuild runs pipeline/switch-traffic.sh: check target healthy
-                  + correct version, swap listeners, verify, auto-revert on failure
-  (+ separate CodeBuild "rollback" project: the same swap, run on demand)
+**A. Creating the infrastructure (once, `terraform apply` from the laptop with profile `uc03-dev`)**
+1. **IAM**: roles for EC2, CodeDeploy, and GitHub Actions (with an OIDC provider)
+2. **VPC**: network, 2 public subnets in 2 Availability Zones, internet gateway, and security
+   groups. There is no NAT gateway, to save cost.
+3. **S3**: private, encrypted bucket for release bundles
+4. **Systems Manager**: looks up the latest Amazon Linux 2023 image
+5. **EC2 + Auto Scaling**: a launch template and an Auto Scaling group per colour. The boot script
+   installs Node 22, the CodeDeploy agent and the CloudWatch agent.
+6. **Elastic Load Balancing**: one target group per colour, plus listeners :80 (live) and :8080 (test)
+7. **CodeDeploy**: application `uc03-bf-app`, with deployment groups `uc03-bf-blue` and
+   `uc03-bf-green`
+8. **CloudWatch**: log groups, 4 alarms and a dashboard
 
-Internet --> ALB :80   (LIVE) --> target group of the live colour --> ASG blue  (1 x t3.micro, AL2023)
-             ALB :8080 (TEST) --> target group of the idle colour --> ASG green (1 x t3.micro, AL2023)
-```
+**B. Every release (GitHub Actions)**
+1. **GitHub** runs CI on a temporary Ubuntu runner (no AWS involved yet)
+2. **IAM / STS**: the runner exchanges its OIDC token for 1-hour credentials of role
+   `uc03-bf-github-actions`
+3. **Elastic Load Balancing**: reads which colour the :80 listener points to. The other colour is idle.
+4. **S3**: the release zip is uploaded to `releases/<version>/`
+5. **CodeDeploy**: deploys the zip to the idle colour's group. On each server, the agent runs the
+   hooks: ApplicationStop → BeforeInstall → AfterInstall → ApplicationStart → ValidateService.
+   On failure, it rolls back automatically.
+6. **Elastic Load Balancing**: waits until the idle target group is healthy. The runner then
+   smoke-tests it through :8080.
+7. **GitHub environment `production`**: pauses for manual approval
+8. **Elastic Load Balancing**: `ModifyListener` swaps :80 and :8080, checks health, and swaps back
+   if the check fails
+9. **CloudWatch / CloudTrail**: logs, metrics and the audit trail of the switch
 
-- **Network:** VPC `10.20.0.0/16`, 2 public subnets in 2 Availability Zones, internet gateway,
-  **no NAT gateway** (a cost decision).
-- **Compute:** Amazon Linux 2023 (latest image looked up from SSM), t3.micro, 1 instance per
-  colour, launch templates, Auto Scaling groups.
-- **Target groups:** health check `/health`, expects 200, interval 10 s, healthy/unhealthy
-  threshold 2/2, deregistration delay 30 s.
-- **Why `ignore_changes = [default_action]` on the listeners:** the pipeline swaps the listeners
-  at run time. Without this, the next `terraform apply` would undo the swap.
-- **CodeDeploy:** in-place deployment `WITHOUT_TRAFFIC_CONTROL` to the idle colour's deployment
-  group (traffic is controlled by the listener swap instead), auto-rollback on `DEPLOYMENT_FAILURE`.
-  Lifecycle hooks are in `appspec.yml`: ApplicationStop → BeforeInstall → AfterInstall →
-  ApplicationStart → ValidateService.
-
-### 6.2 AWS services used and why
-
-| Service | Purpose |
-|---|---|
-| CodePipeline (V2) | Orchestrates the release stages, including manual approval |
-| CodeConnections (CodeStar connection) | GitHub access without storing a token |
-| CodeBuild (4 projects) | Build/test/scan, deploy-to-idle, switch traffic, rollback |
-| CodeDeploy | Installs the release on the idle Auto Scaling group and validates it |
-| EC2 + Auto Scaling | Blue and green environments |
-| Application Load Balancer | LIVE (:80) and TEST (:8080) listeners. Switching = swapping target groups. |
-| S3 | Pipeline artifacts and release bundles |
-| IAM | 6 roles: EC2, CodeDeploy, CodePipeline, 3 × CodeBuild (build, deploy, switch; rollback reuses switch) |
-| CloudWatch | Logs, alarms, dashboard |
-| SNS (optional) | Alarm email, only if `alarm_email` is set |
-| Systems Manager | Latest AMI lookup. The instance role allows SSM access without SSH. |
+### 6.2 Design decisions
+- **Why blue-green?** Customers never reach a half-updated server. The new version is tested first,
+  and rollback is a traffic switch (seconds), not a redeploy.
+- **Why switch with a listener and not DNS?** A listener change is instant and applies to every user
+  at once. DNS switches are slowed down by caching.
+- **Why does Terraform ignore listener changes?** The pipeline decides which colour is live, so
+  without `ignore_changes = [default_action]` the next `terraform apply` would undo the switch.
+- **Why CodeDeploy in-place, `WITHOUT_TRAFFIC_CONTROL`?** CodeDeploy only installs the release on the
+  idle colour. Our own switch step controls the traffic, which keeps the switch separate, instant
+  and approval-gated.
+- **Why OIDC instead of access keys in GitHub secrets?** There is nothing long-lived to leak. The
+  credentials last 1 hour and only this repo can obtain them.
 
 ### 6.3 Security
+- No credentials in code, Terraform, GitHub or the frontend bundle. gitleaks runs on every build.
+  `.gitignore` excludes `.env`, keys, `*.tfvars` and `*.tfstate`.
+- No SSH and no key pair. Port 3001 accepts traffic only from the ALB security group. Servers may
+  only make outbound HTTPS connections.
+- IMDSv2 is required and disks are encrypted. The app runs as user `bfapp` in a hardened systemd
+  unit (`NoNewPrivileges`, `ProtectSystem=strict`, …).
+- The S3 bucket blocks public access, is encrypted and versioned, has a TLS-only policy, and has a
+  lifecycle expiry.
+- The app sends security headers (CSP, `nosniff`), calculates prices on the server, validates
+  input, and limits the request body size.
 
-- **No credentials in code.** Terraform uses the local AWS CLI profile (`aws_profile = "uc03-dev"`).
-  AWS services use IAM roles, and GitHub uses CodeConnections. `.gitignore` excludes `.env`, keys,
-  `*.tfvars`, `*.tfstate` and `.npmrc`. gitleaks found no secrets in the Git history.
-- **Network:** no SSH. There is no port 22 rule and no key pair. The app port 3001 accepts traffic
-  only from the ALB security group. Instances may send outbound traffic only on HTTPS (443).
-- **Instances:** IMDSv2 required, encrypted gp3 root volumes (8 GB), app runs as the non-root
-  user `bfapp` under a hardened systemd unit (`NoNewPrivileges`, empty capability set,
-  `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, …).
-- **S3 bucket:** public access blocked, AES-256 encryption, versioning, TLS-only bucket
-  policy (`aws:SecureTransport`), lifecycle expiry of 14 and 30 days.
-- **Pipeline:** secret scan, dependency audit, lint and tests must pass before anything is
-  deployed. The traffic switch refuses an unhealthy target or a version mismatch.
-- **Application:** security headers including a Content-Security-Policy and `nosniff`, no
-  `x-powered-by`, server-side price calculation (client prices are ignored), input validation,
-  body size limit.
-- **Local demo:** containers run as user `node`, read-only filesystem, all capabilities dropped,
-  `no-new-privileges`.
-- **Be honest:** the IAM user currently has broad permissions (PowerUser + IAMFullAccess).
-  Least-privilege policies were drafted in `docs/iam/` but **not applied**. A known gap remains
-  (role creation needs a permissions boundary). The site is HTTP only, with no HTTPS certificate.
-  The test listener (:8080) is open to `0.0.0.0/0` by default. It can be restricted with
-  `test_listener_cidrs`.
+### 6.4 Monitoring
+- App JSON request logs go to `/uc03-bf/app` (stream `<colour>/<instance-id>`). CodeDeploy agent logs
+  go to `/uc03-bf/codedeploy-agent`.
+- 4 alarms: unhealthy hosts (blue), unhealthy hosts (green), app 5xx errors, and load balancer 5xx
+  errors.
+- Dashboard `uc03-bf-blue-green`: requests per colour (shows the switch), healthy hosts, 5xx
+  errors, recent requests.
 
-### 6.4 Monitoring (designed; not created on AWS)
+### 6.5 Cost
+About **$0.076 per hour (≈ $1.83/day)** while running in Mumbai. That covers the ALB (≈ $0.032/h),
+2 × t3.micro (≈ $0.022/h), public IPv4 addresses ($0.020/h) and disks. Cost choices: no NAT gateway,
+t3.micro, one server per colour, 7-day log retention, and S3 expiry.
 
-- Structured JSON request logs from the app, shipped by the CloudWatch agent to
-  `/uc03-bf/app` (streams `<colour>/<instance-id>`). CodeDeploy agent logs and CodeBuild logs
-  also go to CloudWatch. That is 5 log groups, each with 7-day retention.
-- 4 alarms:
-  - `uc03-bf-blue-unhealthy-hosts` and `uc03-bf-green-unhealthy-hosts`
-  - `uc03-bf-app-5xx-errors` (more than 5 target 5xx errors)
-  - `uc03-bf-alb-5xx-errors` (more than 5 load balancer 5xx errors)
-- Dashboard `uc03-bf-blue-green` with 4 widgets:
-  - requests per environment (shows the switch)
-  - healthy instances per environment
-  - 5xx errors
-  - recent app requests
-- `/health` and `/api/version` show which colour and version is serving.
-
-### 6.5 Terraform
-
-- Files: `versions.tf`, `providers.tf`, `variables.tf`, `main.tf`, `network.tf`, `security.tf`,
-  `load_balancer.tf`, `compute.tf`, `iam.tf`, `storage.tf`, `cicd.tf`, `monitoring.tf`, `outputs.tf`,
-  `templates/user_data.sh.tftpl`.
-- 54 `resource` blocks. Blue and green are created from the same code with `for_each` over
-  `["blue", "green"]`, so the two environments cannot drift apart.
-- Terraform 1.14.7, AWS provider `>= 6.70, < 7.0` (lock file committed), `default_tags`
-  `Project=UC03-BlueGreen`. State is local and git-ignored.
-- Outputs: `live_url`, `test_url`, `github_connection_arn`, `github_connection_status`,
-  `pipeline_name`, `artifacts_bucket`, `app_log_group`, `dashboard_name`, `rollback_command`.
-- Validation: `fmt -check` and `validate` pass. `plan` blocked by the organization policy
-  (section 5.2).
-
-### 6.6 Cost (estimate only; nothing has been billed)
-
-On-demand prices for `ap-south-1` (Mumbai) from the AWS public price list, collected during
-development. Taxes and free-tier credits are excluded.
-
-| Item | Rate | Per hour |
-|---|---|---|
-| Application Load Balancer | $0.0239/h + ~1 LCU × $0.008 | ≈ $0.032 |
-| 2 × t3.micro | $0.0112/h each | $0.0224 |
-| 4 public IPv4 addresses (2 ALB + 2 instances) | $0.005/h each | $0.020 |
-| 2 × 8 GB gp3 | $0.0912 per GB-month | ≈ $0.002 |
-| **Total while running** | | **≈ $0.076/h ≈ $1.83/day ≈ $56/month** |
-
-Usage-based extras, small for a demo:
-- CodeBuild small instance: $0.00003 per second
-- CodePipeline V2: $0.002 per action-minute, with the first 100 minutes per month free
-- CloudWatch Logs: $0.67 per GB ingested
-- Alarms: $0.10 per alarm per month (4 alarms)
-
-Cost decisions: no NAT gateway (≈ $0.056/h saved), t3.micro, 1 instance per colour, 7-day log
-retention, S3 lifecycle expiry.
-
-### 6.7 Cleanup
-
-- **AWS (if it is ever deployed):** `terraform destroy` removes everything. The artifact bucket
-  has `force_destroy = true`, so it is emptied automatically.
-- **Local demo:**
-  ```powershell
-  node local-demo/bluegreen.mjs down            # removes bf-blue, bf-green, bf-router and the network
-  node local-demo/bluegreen.mjs down --images   # also deletes the bf-app images
-  ```
-  Run `down` **after** the presentation, not before. It removes the running demo.
+### 6.6 Cleanup
+`cd terraform; terraform destroy` removes all AWS resources. The bucket is emptied automatically.
 
 ---
 
-## 7. Known limitations and honest statements
+## 7. Likely viva questions
 
-**Say:**
-- "The AWS infrastructure and pipeline are written and validated as code, but not deployed.
-  `terraform plan` was blocked by our AWS Organization's service control policy."
-- "The blue-green process (deploy to idle, validate, approve, switch, rollback, failed-release
-  recovery) is demonstrated locally with Docker, using the same application package and checks."
-- "The deployment scripts were tested in an Amazon Linux 2023 container, not on a real EC2 instance."
-- "The AWS switch scripts were tested against a simulated AWS CLI, not real AWS."
-- "The cost figures are estimates from public prices."
-
-**Do not say:**
-- "The pipeline runs on AWS", "we deployed to EC2", or "CodeDeploy rolled back".
-- "The ALB switch works", "the alarms fire", or "the dashboard shows …". These were never run.
-- "Zero downtime is guaranteed". Locally, we observed 0 failed requests in our tests. That is not
-  a guarantee, and it was not measured on AWS.
-- "It is highly available". The local demo runs on one laptop. The AWS design has 1 instance
-  per colour.
-
-**Known limitations:**
-- AWS deployment is blocked by the organization policy. It needs the account owner to allow
-  EC2/SSM, or a different AWS account.
-- HTTP only (no HTTPS certificate). 1 instance per colour.
-- The IAM user has broad permissions. The least-privilege policies are drafted but not applied.
-- Local demo:
-  - no lock against two commands running at once
-  - unknown flags are ignored
-  - `rollback` is a toggle, not "return to the last good version"
-  - Ctrl+C during validation skips the automatic recovery, and the next release then deletes
-    the saved previous version
-  - if the router container is recreated, routing resets to BLUE
-  - gitleaks is skipped when it is not installed
-- The database layer is out of scope. Products are in-memory sample data and orders are not stored.
+- **What triggers the pipeline?** A push to `main`, or the **Run workflow** button. GitHub starts the
+  run on a fresh GitHub-hosted runner.
+- **What if the new version is broken?** CI catches it before AWS. If it only fails on the server,
+  CodeDeploy's ValidateService hook fails and the idle colour is rolled back. The switch never
+  runs, so LIVE is untouched.
+- **What if the problem appears after the switch?** `switch-traffic.sh` re-checks the live
+  listener and swaps back automatically. Later, the Rollback workflow swaps back on demand.
+- **Is this continuous delivery or continuous deployment?** Continuous delivery. Every change is
+  deployed automatically up to the idle environment, and a human approves going live.
+- **Why GitHub Actions and not CodePipeline?** Both are built. CodePipeline is blocked by the
+  account's CodeBuild quota of 0, so GitHub Actions runs the same scripts.
+- **What would you change for production?** ECS Fargate with CodeDeploy blue/green (canary or
+  linear traffic shifting), 2+ instances per colour, HTTPS, a real database, and alarms wired to
+  automatic rollback.
 
 ---
 
-## 8. Optional: reset to a clean starting point
+## 8. Backup: local Docker demo (if AWS or the internet fails)
 
-Only if the demo is broken or missing. **This deletes and recreates the demo containers.**
+The same blue-green process runs on the laptop with Docker (`local-demo/`, see its README).
+Start **Docker Desktop**, then from the project folder:
 ```powershell
-node local-demo/bluegreen.mjs down
-node local-demo/bluegreen.mjs release --version 1.0.0 --skip-checks    # type yes -> GREEN 1.0.0 live
-node local-demo/bluegreen.mjs release --version 1.1.0 --skip-checks    # type yes -> BLUE 1.1.0 live
-node local-demo/bluegreen.mjs status   # LIVE BLUE 1.1.0, TEST GREEN 1.0.0
+node local-demo/bluegreen.mjs status                         # LIVE http://localhost:8000, TEST http://localhost:8001
+node local-demo/bluegreen.mjs release --version 1.4.0        # build checks → deploy to idle → type "yes" to switch
+node local-demo/bluegreen.mjs rollback                       # swap back (run once; it is a toggle)
+node local-demo/bluegreen.mjs release --version 1.5.0-broken --unhealthy --skip-checks   # failed release: LIVE untouched
 ```
-After the first release, <http://localhost:8001> shows *"BLUE environment: no release running"*
-(HTTP 502). That is expected: BLUE is empty until the second release.
-
-If you rehearse the flow more than once, use new version numbers each time (e.g. `1.2.1`,
-`1.3.1-broken`), so the footers visibly change.
-
----
-
-## 9. Likely viva questions
-
-- **Why blue-green instead of updating servers in place?** Customers never hit a half-updated
-  server. The new version is tested on the idle side first, and rollback is a traffic switch
-  (seconds), not a redeploy.
-- **What happens if the new version is broken?** It fails validation on the idle side. CodeDeploy
-  rolls the idle side back, the pipeline stops before approval, and LIVE is untouched (section 4).
-- **What if the problem appears only after switching?** `switch-traffic.sh` re-checks the live
-  listener and swaps back automatically if that fails. Later, the rollback project switches back
-  on demand.
-- **Why manual approval?** A human checks the release on the test URL before customers see it.
-- **Why does Terraform ignore listener changes?** Because the pipeline owns which colour is
-  live. Otherwise Terraform would undo the switch on the next apply.
-- **How are secrets handled?** None are stored. The AWS CLI profile is used locally, services
-  use IAM roles, GitHub uses CodeConnections, and gitleaks scans every build.
-- **Why didn't you deploy to AWS?** The organization's service control policy explicitly denies
-  `ec2:DescribeAvailabilityZones` and `ssm:GetParameter`, so `terraform plan` fails before
-  creating anything. Our IAM permissions cannot override that.
+If `status` says the demo is not running, run `release` twice (e.g. 1.0.0 and 1.1.0), typing `yes`
+each time.
