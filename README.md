@@ -18,6 +18,8 @@ The page footer and `/api/version` show which colour (blue or green) and which v
 
 ## How a release flows
 
+
+
 ```
  Developer                GitHub Actions (fresh Ubuntu runner per job)                 AWS (ap-south-1)
  ─────────                ─────────────────────────────────────────────                ────────────────
