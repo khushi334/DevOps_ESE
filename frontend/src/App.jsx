@@ -207,7 +207,7 @@ function App() {
             </p>
             <div className="hero-actions">
               <a className="primary-button" href="#products">Shop the sale <span>↗</span></a>
-              <span className="hero-note">Limited-time prices. No regrets.</span>
+              <span className="hero-note">Limited-time prices. Mega deals.</span>
             </div>
             <div className="hero-stats">
               <div><strong>50%</strong><span>Up to savings</span></div>
